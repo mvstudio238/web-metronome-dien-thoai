@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>Web Metronome Điện Thoại</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800;900&family=Fraunces:opsz,wght@9..144,600;9..144,900&display=swap" rel="stylesheet" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #150e07;
+        --bg-2: #1e130a;
+        --panel-edge: #3d2812;
+        --ink: #f4ead8;
+        --ink-dim: #c9ae85;
+        --ink-faint: #96795a;
+        --brass: #e2a63d;
+        --brass-soft: #b97f26;
+        --accent-beat: #ffb03a;
+        --radius: 18px;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        font-family: "Be Vietnam Pro", system-ui, sans-serif;
+        color: var(--ink);
+        background:
+          radial-gradient(700px 420px at 50% -8%, #33200e 0%, transparent 60%),
+          radial-gradient(600px 380px at 85% 110%, #241505 0%, transparent 55%),
+          linear-gradient(180deg, var(--bg-2), var(--bg));
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        -webkit-tap-highlight-color: transparent;
+      }
+      /* content scrolls in its own region; the play bar owns the strip below it */
+      .scroll {
+        flex: 1;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 8px 12px 16px;
+      }
+      .wrap {
+        width: 100%;
+        max-width: 560px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      /* ---------- stage: compact pendulum ---------- */
+      .stage {
+        position: relative;
+        background: radial-gradient(120% 90% at 50% 0%, #2c1a0b 0%, #1c1006 70%);
+        border: 1px solid var(--panel-edge);
+        border-radius: 22px;
+        padding: 10px 14px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        overflow: hidden;
+      }
+      .stage::after {
+        content: "";
+        position: absolute; inset: auto 0 0 0; height: 90px;
+        background: radial-gradient(60% 100% at 50% 100%, rgba(226,166,61,.16), transparent 70%);
+        opacity: .45; transition: opacity .09s ease-out;
+        pointer-events: none;
+      }
+      .stage.pulse::after { opacity: 1; }
+      /* compact: narrow enough that the swing stays fully visible on a portrait phone */
+      .metro-svg {
+        width: min(36vw, 144px);
+        max-height: 30dvh;
+        height: auto;
+        display: block;
+        filter: drop-shadow(0 14px 16px rgba(0,0,0,.55));
+      }
+
+      .stage-side { width: 100%; }
+
+      .beat-dots { display: flex; gap: 9px; margin-top: 8px; min-height: 14px; flex-wrap: wrap; justify-content: center; }
+      .beat-dots .dot {
+        width: 14px; height: 14px; border-radius: 50%;
+        background: #3a2611; border: 1px solid #573a1a;
+        transition: transform .07s ease-out, background .07s;
+      }
+      .beat-dots .dot.on { background: var(--ink-dim); border-color: var(--ink-dim); transform: scale(1.25); }
+      .beat-dots .dot.on.accent { background: var(--accent-beat); border-color: var(--accent-beat); transform: scale(1.5); box-shadow: 0 0 18px rgba(255,176,58,.75); }
+
+      .readout {
+        display: grid; grid-template-columns: repeat(3, 1fr);
+        gap: 8px; width: 100%; margin-top: 8px;
+      }
+      .stat {
+        background: rgba(0,0,0,.28); border: 1px solid rgba(226,166,61,.14);
+        border-radius: 12px; padding: 6px 4px 5px; text-align: center;
+      }
+      .stat b { display: block; font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.15; }
+      .stat span { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-faint); font-weight: 600; }
+
+      /* ---------- controls ---------- */
+      .controls { display: flex; flex-direction: column; gap: 10px; }
+      .card {
+        background: linear-gradient(180deg, #281a0d, #211305);
+        border: 1px solid var(--panel-edge);
+        border-radius: var(--radius);
+        padding: 14px;
+      }
+      .card h2 {
+        margin: 0 0 8px; font-size: 12px; font-weight: 700;
+        letter-spacing: .14em; text-transform: uppercase; color: var(--ink-faint);
+      }
+
+      .bpm-head { display: flex; align-items: center; justify-content: center; gap: 12px; }
+      .step-btn {
+        width: 56px; height: 56px; flex: 0 0 auto; border-radius: 50%;
+        border: 1px solid var(--panel-edge); background: #170d04; color: var(--brass);
+        font-size: 28px; font-weight: 600; cursor: pointer; line-height: 1;
+        display: grid; place-items: center;
+        transition: background .15s, transform .1s;
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+      }
+      .step-btn:active { transform: scale(.93); background: #2a1a09; }
+      .bpm-center { text-align: center; min-width: 0; flex: 1; }
+      .bpm-value {
+        font-family: "Fraunces", "Be Vietnam Pro", serif;
+        font-size: clamp(72px, 23vw, 100px);
+        font-weight: 900; line-height: .95; letter-spacing: -.01em;
+        font-variant-numeric: tabular-nums;
+        color: var(--ink);
+        border: none; background: none; text-align: center; width: 3.2ch;
+        padding: 0; outline: none;
+      }
+      .bpm-value:focus { color: var(--brass); }
+      .bpm-unit { font-size: 14px; font-weight: 700; letter-spacing: .3em; color: var(--brass); margin-top: 0; }
+      .tempo-term { font-size: 13.5px; color: var(--ink-dim); font-style: italic; font-family: "Fraunces", serif; margin-top: 2px; min-height: 18px; }
+
+      /* sliders: tall touch area, big thumb */
+      input[type="range"] {
+        -webkit-appearance: none; appearance: none;
+        width: 100%; height: 44px; background: transparent; cursor: pointer; margin: 0;
+        touch-action: pan-y;
+      }
+      input[type="range"]::-webkit-slider-runnable-track {
+        height: 10px; border-radius: 99px;
+        background: linear-gradient(90deg, var(--brass) var(--fill, 20%), #3a2510 var(--fill, 20%));
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none; width: 34px; height: 34px; margin-top: -12px;
+        border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffd98a, var(--brass) 55%, var(--brass-soft));
+        border: 2px solid #120a03; box-shadow: 0 3px 10px rgba(0,0,0,.6);
+      }
+      input[type="range"]::-moz-range-track { height: 10px; border-radius: 99px; background: #3a2510; }
+      input[type="range"]::-moz-range-progress { height: 10px; border-radius: 99px; background: var(--brass); }
+      input[type="range"]::-moz-range-thumb {
+        width: 30px; height: 30px; border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #ffd98a, var(--brass) 55%, var(--brass-soft));
+        border: 2px solid #120a03; box-shadow: 0 3px 10px rgba(0,0,0,.6);
+      }
+      .range-marks { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-faint); font-variant-numeric: tabular-nums; margin-top: -4px; }
+
+      .fine-row { display: flex; gap: 8px; justify-content: center; margin-top: 8px; flex-wrap: wrap; }
+      .chip {
+        border: 1px solid var(--panel-edge); background: #170d04; color: var(--ink-dim);
+        border-radius: 99px; padding: 0 16px; min-height: 48px;
+        font: 600 14px "Be Vietnam Pro", sans-serif;
+        display: inline-flex; align-items: center; justify-content: center;
+        cursor: pointer; transition: all .15s; -webkit-tap-highlight-color: transparent;
+        font-variant-numeric: tabular-nums;
+        touch-action: manipulation;
+      }
+      .chip:active { color: var(--ink); border-color: var(--brass-soft); }
+      .chip.active { background: var(--brass); border-color: var(--brass); color: #201203; }
+
+      .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+      .chips .chip { font-size: 16px; padding: 0 18px; flex: 1 1 auto; }
+
+      .vol-row { display: flex; align-items: center; gap: 12px; }
+      .vol-row svg { width: 22px; height: 22px; color: var(--ink-faint); flex: 0 0 auto; }
+      .vol-row input { flex: 1; margin: 0; }
+
+      .hint { font-size: 12.5px; color: var(--ink-faint); text-align: center; margin: 0; line-height: 1.6; padding: 0 4px; }
+      kbd {
+        background: #170d04; border: 1px solid var(--panel-edge); border-bottom-width: 2px;
+        border-radius: 6px; padding: 1px 7px; font: 600 11.5px "Be Vietnam Pro", sans-serif; color: var(--ink-dim);
+      }
+
+      /* ---------- play bar: fixed strip at the bottom of the screen ---------- */
+      .playbar {
+        flex: 0 0 auto;
+        padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+        background: linear-gradient(180deg, #1c1107, #150e07);
+        border-top: 1px solid var(--panel-edge);
+      }
+      .play-row { display: flex; gap: 10px; align-items: stretch; max-width: 560px; margin: 0 auto; }
+      .play-btn {
+        flex: 1; border: none; cursor: pointer; border-radius: var(--radius);
+        background: linear-gradient(180deg, #f0b84a, #cf8c22);
+        color: #231303; font: 800 22px "Be Vietnam Pro", sans-serif;
+        min-height: 68px; padding: 14px 10px;
+        display: flex; align-items: center; justify-content: center; gap: 10px;
+        box-shadow: 0 10px 24px rgba(226,166,61,.25), inset 0 1px 0 rgba(255,255,255,.5);
+        transition: transform .1s, filter .15s; -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+      }
+      .play-btn:active { transform: scale(.985); }
+      .play-btn.playing { background: linear-gradient(180deg, #f0683c, #cf4423); color: #fff5ec; box-shadow: 0 10px 24px rgba(228,87,46,.25); }
+      .play-btn svg { width: 24px; height: 24px; flex: 0 0 auto; }
+      .tap-btn {
+        border: 1px solid var(--panel-edge); background: #170d04; color: var(--ink);
+        border-radius: var(--radius); padding: 6px 10px; cursor: pointer;
+        font: 700 16px "Be Vietnam Pro", sans-serif; transition: all .12s;
+        -webkit-tap-highlight-color: transparent; min-width: 104px; min-height: 68px;
+        touch-action: manipulation; line-height: 1.25;
+      }
+      .tap-btn:active, .tap-btn.hit { background: var(--brass); color: #201203; border-color: var(--brass); }
+      .tap-btn .tap-sub { font-size: 11.5px; font-weight: 600; color: var(--ink-faint); display: block; }
+      .tap-btn:active .tap-sub, .tap-btn.hit .tap-sub { color: #201203; }
+
+      /* ---------- short landscape phones: compress vertically ---------- */
+      @media (orientation: landscape) and (max-height: 540px) {
+        .wrap { max-width: 860px; }
+        .stage { flex-direction: row; gap: 16px; padding: 10px 16px; }
+        .metro-svg { width: auto; height: 34dvh; max-height: none; flex: 0 0 auto; }
+        .stage-side { flex: 1; display: flex; flex-direction: column; align-items: stretch; justify-content: center; min-width: 0; }
+        .beat-dots { margin-top: 0; }
+        .readout { margin-top: 10px; }
+        .controls { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
+        .play-row { max-width: 860px; }
+        .play-btn { min-height: 60px; }
+        .tap-btn { min-height: 60px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .stage::after { transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="scroll">
+    <div class="wrap">
+
+      <!-- ======== STAGE: wooden metronome (compact) ======== -->
+      <section class="stage" id="stage" aria-label="Con lắc metronome">
+        <svg class="metro-svg" viewBox="0 0 320 430" role="img" aria-label="Máy đếm nhịp gỗ với con lắc đang dao động">
+          <defs>
+            <linearGradient id="woodBody" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#5d3a16"/>
+              <stop offset=".28" stop-color="#8a5a26"/>
+              <stop offset=".5" stop-color="#a06a30"/>
+              <stop offset=".74" stop-color="#7c4f20"/>
+              <stop offset="1" stop-color="#472a0e"/>
+            </linearGradient>
+            <linearGradient id="woodFace" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#c99a58"/>
+              <stop offset="1" stop-color="#a97c3d"/>
+            </linearGradient>
+            <linearGradient id="rodGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#8f9299"/>
+              <stop offset=".5" stop-color="#e8eaee"/>
+              <stop offset="1" stop-color="#7c7f86"/>
+            </linearGradient>
+            <linearGradient id="weightGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#f4c95d"/>
+              <stop offset=".5" stop-color="#d9a441"/>
+              <stop offset="1" stop-color="#9c6f1d"/>
+            </linearGradient>
+          </defs>
+
+          <!-- base -->
+          <ellipse cx="160" cy="404" rx="118" ry="14" fill="rgba(0,0,0,.45)"/>
+          <path d="M52 398 L84 96 Q86 66 118 52 L160 34 L202 52 Q234 66 236 96 L268 398 Q269 410 256 410 L64 410 Q51 410 52 398 Z" fill="url(#woodBody)" stroke="#2e1a07" stroke-width="2"/>
+          <!-- side shading -->
+          <path d="M160 34 L202 52 Q234 66 236 96 L268 398 Q269 410 256 410 L160 410 Z" fill="rgba(0,0,0,.16)"/>
+          <!-- top cap -->
+          <path d="M118 52 L160 34 L202 52 L196 66 L160 50 L124 66 Z" fill="#3a2210"/>
+          <!-- front face plate -->
+          <path d="M96 388 L116 108 Q118 84 138 74 L160 64 L182 74 Q202 84 204 108 L224 388 Z" fill="url(#woodFace)" stroke="#6e4a1e" stroke-width="1.5"/>
+          <!-- tempo scale ticks -->
+          <g stroke="#5d3c14" stroke-width="2" id="scaleTicks"></g>
+
+          <!-- pendulum -->
+          <g id="pendulum">
+            <rect x="157.4" y="86" width="5.2" height="238" rx="2.6" fill="url(#rodGrad)"/>
+            <g id="weight">
+              <rect x="138" y="0" width="44" height="21" rx="5" fill="url(#weightGrad)" stroke="#7a5514" stroke-width="1.2"/>
+              <rect x="138" y="8.5" width="44" height="4" fill="rgba(90,58,8,.35)"/>
+            </g>
+            <rect x="151" y="318" width="18" height="30" rx="4" fill="url(#weightGrad)" stroke="#7a5514" stroke-width="1.2"/>
+          </g>
+          <!-- pivot -->
+          <circle cx="160" cy="322" r="11" fill="#2b1a08" stroke="#d9a441" stroke-width="2.5"/>
+          <circle cx="160" cy="322" r="3.5" fill="#d9a441"/>
+          <!-- maker's plate -->
+          <rect x="128" y="356" width="64" height="15" rx="7.5" fill="rgba(43,26,8,.55)"/>
+          <text x="160" y="367.5" text-anchor="middle" font-family="Be Vietnam Pro, sans-serif" font-size="8.5" letter-spacing="2.5" fill="#e8cf9f">MAESTRO</text>
+        </svg>
+
+        <div class="stage-side">
+          <div class="beat-dots" id="beatDots" aria-hidden="true"></div>
+          <div class="readout">
+            <div class="stat"><b id="statBeat">–</b><span>Phách</span></div>
+            <div class="stat"><b id="statBar">0</b><span>Ô nhịp</span></div>
+            <div class="stat"><b id="statTime">0:00</b><span>Thời gian</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ======== CONTROLS ======== -->
+      <div class="controls">
+
+        <div class="card">
+          <h2>Tốc độ · Tempo</h2>
+          <div class="bpm-head">
+            <button class="step-btn" id="bpmMinus" aria-label="Giảm 1 BPM">−</button>
+            <div class="bpm-center">
+              <input class="bpm-value" id="bpmInput" type="text" inputmode="numeric" pattern="[0-9]*" value="80" aria-label="Số nhịp mỗi phút (BPM)" />
+              <div class="bpm-unit">BPM</div>
+              <div class="tempo-term" id="tempoTerm">Moderato</div>
+            </div>
+            <button class="step-btn" id="bpmPlus" aria-label="Tăng 1 BPM">+</button>
+          </div>
+          <input type="range" id="bpmSlider" min="30" max="500" step="1" value="80" aria-label="Thanh trượt BPM" />
+          <div class="range-marks"><span>30</span><span>120</span><span>250</span><span>380</span><span>500</span></div>
+          <div class="fine-row" role="group" aria-label="Chỉnh nhanh BPM">
+            <button class="chip" data-delta="-5">−5</button>
+            <button class="chip" data-delta="-1">−1</button>
+            <button class="chip" data-delta="1">+1</button>
+            <button class="chip" data-delta="5">+5</button>
+            <button class="chip" id="bpmDouble">×2</button>
+            <button class="chip" id="bpmHalf">÷2</button>
+          </div>
+          <div class="fine-row" role="group" aria-label="Mức tempo thường dùng">
+            <button class="chip preset" data-bpm="40">40 · Largo</button>
+            <button class="chip preset" data-bpm="60">60 · Adagio</button>
+            <button class="chip preset" data-bpm="72">72 · Andante</button>
+            <button class="chip preset" data-bpm="100">100 · Moderato</button>
+            <button class="chip preset" data-bpm="120">120 · Allegro</button>
+            <button class="chip preset" data-bpm="160">160 · Vivace</button>
+            <button class="chip preset" data-bpm="208">208 · Presto</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Nhịp · Time signature</h2>
+          <div class="chips" id="sigChips" role="group" aria-label="Chọn loại nhịp"></div>
+          <h2 style="margin-top:22px">Chia nhỏ phách · Subdivision</h2>
+          <div class="chips" id="subChips" role="group" aria-label="Chọn cách chia nhỏ phách"></div>
+          <h2 style="margin-top:22px">Âm thanh · Click</h2>
+          <div class="chips" id="soundChips" role="group" aria-label="Chọn kiểu tiếng gõ">
+            <button class="chip" data-sound="wood">Gõ gỗ</button>
+            <button class="chip active" data-sound="beep">Bíp điện tử</button>
+            <button class="chip" data-sound="stick">Gõ phách</button>
+          </div>
+          <div class="vol-row" style="margin-top:10px">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg>
+            <input type="range" id="volSlider" min="0" max="100" value="80" aria-label="Âm lượng" />
+          </div>
+        </div>
+
+        <p class="hint">Phách đầu mỗi ô nhịp kêu to và sáng hơn để bạn nhận ra đầu nhịp. Trên bàn phím: <kbd>Space</kbd> bắt đầu / dừng · <kbd>←</kbd> <kbd>→</kbd> chỉnh BPM.</p>
+      </div>
+
+    </div>
+    </div>
+
+    <!-- ======== PLAY BAR (always at the bottom of the screen) ======== -->
+    <div class="playbar">
+      <div class="play-row">
+        <button class="play-btn" id="playBtn" aria-label="Bắt đầu hoặc dừng metronome">
+          <svg id="playIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72c0 .8.87 1.3 1.56.88l10.5-6.86a1.02 1.02 0 0 0 0-1.76L9.56 4.26A1.02 1.02 0 0 0 8 5.14z"/></svg>
+          <span id="playLabel">Bắt đầu</span>
+        </button>
+        <button class="tap-btn" id="tapBtn" aria-label="Gõ nhịp để đo tempo (tap tempo)">TAP<span class="tap-sub">đo tempo</span></button>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        /* ---------------- state ---------------- */
+        var MIN_BPM = 30, MAX_BPM = 500;
+        var state = {
+          bpm: 80,
+          beatsPerBar: 3,          // default 3/4 like the reference video
+          compound: false,         // 6/8, 9/8, 12/8 -> accent groups of 3
+          subdivision: 1,          // clicks per beat
+          sound: "beep",
+          volume: 0.8,
+          playing: false
+        };
+
+        var SIGNATURES = [
+          { label: "2/4", beats: 2, compound: false },
+          { label: "3/4", beats: 3, compound: false },
+          { label: "4/4", beats: 4, compound: false },
+          { label: "5/4", beats: 5, compound: false },
+          { label: "6/8", beats: 6, compound: true },
+          { label: "7/8", beats: 7, compound: false },
+          { label: "9/8", beats: 9, compound: true },
+          { label: "12/8", beats: 12, compound: true }
+        ];
+        var SUBDIVISIONS = [
+          { label: "♩ Phách đơn", value: 1 },
+          { label: "Chia 2", value: 2 },
+          { label: "Chia 3 (triplet)", value: 3 },
+          { label: "Chia 4", value: 4 }
+        ];
+
+        /* ---------------- dom ---------------- */
+        function $(id) { return document.getElementById(id); }
+        var stage = $("stage"), pendulum = $("pendulum"), weight = $("weight");
+        var bpmInput = $("bpmInput"), bpmSlider = $("bpmSlider"), tempoTerm = $("tempoTerm");
+        var beatDots = $("beatDots");
+        var statBeat = $("statBeat"), statBar = $("statBar"), statTime = $("statTime");
+        var playBtn = $("playBtn"), playLabel = $("playLabel"), playIcon = $("playIcon");
+        var ICON_PLAY = '<path d="M8 5.14v13.72c0 .8.87 1.3 1.56.88l10.5-6.86a1.02 1.02 0 0 0 0-1.76L9.56 4.26A1.02 1.02 0 0 0 8 5.14z"/>';
+        var ICON_STOP = '<rect x="6" y="6" width="12" height="12" rx="2"/>';
+
+        /* scale ticks on the metronome face */
+        (function buildTicks() {
+          var g = $("scaleTicks"), ns = "http://www.w3.org/2000/svg", out = "";
+          for (var i = 0; i <= 10; i++) {
+            var y = 108 + i * 26, w = i % 5 === 0 ? 34 : 20;
+            out += '<line x1="' + (160 - w / 2) + '" y1="' + y + '" x2="' + (160 + w / 2) + '" y2="' + y + '" opacity="' + (i % 5 === 0 ? ".85" : ".5") + '"/>';
+          }
+          g.innerHTML = out;
+        })();
+
+        /* ---------------- tempo helpers ---------------- */
+        function termFor(bpm) {
+          if (bpm < 40) return "Grave";
+          if (bpm < 50) return "Largo";
+          if (bpm < 66) return "Adagio";
+          if (bpm < 76) return "Andante";
+          if (bpm < 108) return "Moderato";
+          if (bpm < 120) return "Allegretto";
+          if (bpm < 156) return "Allegro";
+          if (bpm < 200) return "Vivace";
+          return "Presto";
+        }
+        function clampBpm(v) { return Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(v) || state.bpm)); }
+
+        function renderBpm() {
+          bpmInput.value = state.bpm;
+          bpmSlider.value = state.bpm;
+          var pct = ((state.bpm - MIN_BPM) / (MAX_BPM - MIN_BPM)) * 100;
+          bpmSlider.style.setProperty("--fill", pct + "%");
+          tempoTerm.textContent = termFor(state.bpm) + " · " + Math.round(60000 / state.bpm) + " ms / phách";
+          /* sliding weight: slow tempo -> weight high on the rod, fast -> low */
+          var wy = 108 + ((state.bpm - MIN_BPM) / (MAX_BPM - MIN_BPM)) * 128; /* top (slow) .. low (fast) */
+          weight.setAttribute("transform", "translate(0," + (wy - 10) + ")");
+        }
+
+        function setBpm(v, fromTap) {
+          var old = state.bpm;
+          state.bpm = clampBpm(v);
+          if (state.playing && state.bpm !== old) reanchor();
+          renderBpm();
+        }
+
+        /* ---------------- beat dots ---------------- */
+        function buildDots() {
+          beatDots.innerHTML = "";
+          for (var i = 0; i < state.beatsPerBar; i++) {
+            var d = document.createElement("div");
+            d.className = "dot";
+            beatDots.appendChild(d);
+          }
+        }
+        function accentLevel(beat) {
+          if (beat === 0) return 2;                              /* downbeat */
+          if (state.compound && beat % 3 === 0) return 1;        /* secondary group accent */
+          return 0;
+        }
+
+        /* ---------------- audio ---------------- */
+        var actx = null, masterGain = null;
+        function ensureAudio() {
+          if (!actx) {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            actx = new AC();
+            masterGain = actx.createGain();
+            masterGain.gain.value = state.volume;
+            masterGain.connect(actx.destination);
+          }
+          if (actx.state === "suspended") actx.resume();
+        }
+
+        function click(time, level) {
+          /* level: 2 = downbeat, 1 = secondary accent, 0 = normal beat, -1 = subdivision tick */
+          var vol = level === 2 ? 1 : level === 1 ? 0.82 : level === 0 ? 0.62 : 0.3;
+          if (state.sound === "beep") {
+            var o = actx.createOscillator(), g = actx.createGain();
+            o.type = "sine";
+            o.frequency.value = level >= 1 ? 1568 : level === 0 ? 1046 : 1318;
+            g.gain.setValueAtTime(0.0001, time);
+            g.gain.exponentialRampToValueAtTime(vol, time + 0.002);
+            g.gain.exponentialRampToValueAtTime(0.0001, time + (level === -1 ? 0.05 : 0.09));
+            o.connect(g); g.connect(masterGain);
+            o.start(time); o.stop(time + 0.12);
+            return;
+          }
+          /* wood / stick: short filtered noise burst + body knock */
+          var dur = 0.055;
+          var len = Math.max(1, Math.floor(actx.sampleRate * dur));
+          var buf = actx.createBuffer(1, len, actx.sampleRate);
+          var data = buf.getChannelData(0);
+          for (var i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+          var src = actx.createBufferSource(); src.buffer = buf;
+          var bp = actx.createBiquadFilter(); bp.type = "bandpass"; bp.Q.value = 1.1;
+          bp.frequency.value = state.sound === "stick"
+            ? (level >= 1 ? 3400 : 2600)
+            : (level >= 1 ? 2100 : level === 0 ? 1650 : 1900);
+          var g2 = actx.createGain(); g2.gain.value = vol;
+          src.connect(bp); bp.connect(g2); g2.connect(masterGain);
+          src.start(time);
+          /* low wooden body tone under the knock */
+          var o2 = actx.createOscillator(), g3 = actx.createGain();
+          o2.type = "sine";
+          var f = state.sound === "stick" ? 620 : 430;
+          o2.frequency.setValueAtTime(level >= 1 ? f * 1.5 : f, time);
+          o2.frequency.exponentialRampToValueAtTime(f * 0.62, time + 0.05);
+          g3.gain.setValueAtTime(level === -1 ? 0.02 : 0.16 * vol, time);
+          g3.gain.exponentialRampToValueAtTime(0.0001, time + 0.06);
+          o2.connect(g3); g3.connect(masterGain);
+          o2.start(time); o2.stop(time + 0.08);
+        }
+
+        /* ---------------- scheduler ---------------- */
+        var schedTimer = null, nextNoteTime = 0, step = 0;      /* step counts subdivisions */
+        var startStamp = 0, elapsedBefore = 0;                   /* for the timer readout */
+        var phaseAnchorTime = 0, phaseAnchorBeats = 0;           /* pendulum phase anchor */
+        var totalBeats = 0, totalBars = 0;
+
+        function spb() { return 60 / state.bpm; }                /* seconds per beat */
+        function phaseAt(t) { return phaseAnchorBeats + (t - phaseAnchorTime) / spb(); }
+        function reanchor() {
+          var now = actx.currentTime;
+          phaseAnchorBeats = phaseAt(now);
+          phaseAnchorTime = now;
+        }
+
+        function scheduler() {
+          while (nextNoteTime < actx.currentTime + 0.12) {
+            scheduleStep(step, nextNoteTime);
+            var beatDur = spb() / state.subdivision;
+            nextNoteTime += beatDur;
+            step++;
+          }
+        }
+        function scheduleStep(s, time) {
+          var sub = s % state.subdivision;
+          var beatIndex = Math.floor(s / state.subdivision);
+          var beatInBar = beatIndex % state.beatsPerBar;
+          if (sub === 0) click(time, accentLevel(beatInBar));
+          else click(time, -1);
+          drawQueue.push({ time: time, sub: sub, beatInBar: beatInBar, beatIndex: beatIndex });
+        }
+
+        /* ---------------- visual sync ---------------- */
+        var drawQueue = [], rafId = null, lastShownBeat = -1;
+        function drawLoop() {
+          if (!state.playing) return;
+          var now = actx.currentTime;
+          while (drawQueue.length && drawQueue[0].time <= now) {
+            var ev = drawQueue.shift();
+            if (ev.sub === 0) showBeat(ev);
+          }
+          /* pendulum: extremes land exactly on each beat */
+          var phase = phaseAt(now);
+          var maxAngle = state.bpm > 260 ? 15 : state.bpm > 160 ? 21 : 28;
+          var angle = maxAngle * Math.cos(Math.PI * phase);
+          pendulum.setAttribute("transform", "rotate(" + angle.toFixed(2) + " 160 322)");
+          /* timer */
+          var el = elapsedBefore + (performance.now() - startStamp) / 1000;
+          var mm = Math.floor(el / 60), ss = Math.floor(el % 60);
+          statTime.textContent = mm + ":" + (ss < 10 ? "0" : "") + ss;
+          rafId = requestAnimationFrame(drawLoop);
+        }
+        function showBeat(ev) {
+          var dots = beatDots.children;
+          for (var i = 0; i < dots.length; i++) dots[i].className = "dot";
+          var d = dots[ev.beatInBar];
+          if (d) d.className = "dot on" + (accentLevel(ev.beatInBar) === 2 ? " accent" : "");
+          statBeat.textContent = (ev.beatInBar + 1) + " / " + state.beatsPerBar;
+          totalBeats = ev.beatIndex + 1;
+          totalBars = Math.floor(ev.beatIndex / state.beatsPerBar) + 1;
+          statBar.textContent = totalBars;
+          if (ev.beatInBar === 0) {
+            stage.classList.add("pulse");
+            setTimeout(function () { stage.classList.remove("pulse"); }, 110);
+          }
+          lastShownBeat = ev.beatIndex;
+        }
+
+        /* ---------------- play / stop ---------------- */
+        function start() {
+          ensureAudio();
+          state.playing = true;
+          step = 0; drawQueue = []; lastShownBeat = -1;
+          nextNoteTime = actx.currentTime + 0.06;
+          phaseAnchorTime = nextNoteTime; phaseAnchorBeats = 0;
+          startStamp = performance.now();
+          schedTimer = setInterval(scheduler, 25);
+          scheduler();
+          rafId = requestAnimationFrame(drawLoop);
+          playBtn.classList.add("playing");
+          playLabel.textContent = "Dừng";
+          playIcon.innerHTML = ICON_STOP;
+        }
+        function stop() {
+          state.playing = false;
+          elapsedBefore += (performance.now() - startStamp) / 1000;
+          clearInterval(schedTimer);
+          if (rafId) cancelAnimationFrame(rafId);
+          pendulum.setAttribute("transform", "rotate(0 160 322)");
+          var dots = beatDots.children;
+          for (var i = 0; i < dots.length; i++) dots[i].className = "dot";
+          playBtn.classList.remove("playing");
+          playLabel.textContent = "Bắt đầu";
+          playIcon.innerHTML = ICON_PLAY;
+        }
+        playBtn.addEventListener("click", function () { state.playing ? stop() : start(); });
+
+        /* ---------------- controls wiring ---------------- */
+        bpmSlider.addEventListener("input", function () { setBpm(+bpmSlider.value); });
+        bpmInput.addEventListener("change", function () { setBpm(parseInt(bpmInput.value, 10)); renderBpm(); });
+        bpmInput.addEventListener("keydown", function (e) { if (e.key === "Enter") bpmInput.blur(); });
+        $("bpmMinus").addEventListener("click", function () { setBpm(state.bpm - 1); });
+        $("bpmPlus").addEventListener("click", function () { setBpm(state.bpm + 1); });
+        $("bpmDouble").addEventListener("click", function () { setBpm(state.bpm * 2); });
+        $("bpmHalf").addEventListener("click", function () { setBpm(state.bpm / 2); });
+        Array.prototype.forEach.call(document.querySelectorAll("[data-delta]"), function (b) {
+          b.addEventListener("click", function () { setBpm(state.bpm + (+b.getAttribute("data-delta"))); });
+        });
+        Array.prototype.forEach.call(document.querySelectorAll(".preset"), function (b) {
+          b.addEventListener("click", function () { setBpm(+b.getAttribute("data-bpm")); });
+        });
+
+        /* signatures */
+        var sigWrap = $("sigChips");
+        SIGNATURES.forEach(function (sig) {
+          var b = document.createElement("button");
+          b.className = "chip" + (sig.beats === state.beatsPerBar && sig.compound === state.compound ? " active" : "");
+          b.textContent = sig.label;
+          b.addEventListener("click", function () {
+            state.beatsPerBar = sig.beats; state.compound = sig.compound;
+            Array.prototype.forEach.call(sigWrap.children, function (c) { c.classList.remove("active"); });
+            b.classList.add("active");
+            buildDots();
+            if (state.playing) { step = Math.ceil(step / state.subdivision) * state.subdivision; }
+          });
+          sigWrap.appendChild(b);
+        });
+
+        /* subdivisions */
+        var subWrap = $("subChips");
+        SUBDIVISIONS.forEach(function (s) {
+          var b = document.createElement("button");
+          b.className = "chip" + (s.value === state.subdivision ? " active" : "");
+          b.textContent = s.label;
+          b.addEventListener("click", function () {
+            state.subdivision = s.value;
+            Array.prototype.forEach.call(subWrap.children, function (c) { c.classList.remove("active"); });
+            b.classList.add("active");
+            if (state.playing) step = Math.round(step / state.subdivision) * state.subdivision;
+          });
+          subWrap.appendChild(b);
+        });
+
+        /* sound type */
+        var soundWrap = $("soundChips");
+        Array.prototype.forEach.call(soundWrap.children, function (b) {
+          b.addEventListener("click", function () {
+            state.sound = b.getAttribute("data-sound");
+            Array.prototype.forEach.call(soundWrap.children, function (c) { c.classList.remove("active"); });
+            b.classList.add("active");
+            ensureAudio(); click(actx.currentTime + 0.01, 2);   /* preview */
+          });
+        });
+
+        /* volume */
+        var volSlider = $("volSlider");
+        function renderVol() {
+          var pct = +volSlider.value;
+          volSlider.style.setProperty("--fill", pct + "%");
+          state.volume = pct / 100;
+          if (masterGain) masterGain.gain.value = state.volume;
+        }
+        volSlider.addEventListener("input", renderVol);
+
+        /* tap tempo */
+        var taps = [];
+        var tapBtn = $("tapBtn");
+        tapBtn.addEventListener("click", function () {
+          var now = performance.now();
+          if (taps.length && now - taps[taps.length - 1] > 2000) taps = [];
+          taps.push(now);
+          if (taps.length > 6) taps.shift();
+          tapBtn.classList.add("hit");
+          setTimeout(function () { tapBtn.classList.remove("hit"); }, 90);
+          if (taps.length >= 2) {
+            var total = 0;
+            for (var i = 1; i < taps.length; i++) total += taps[i] - taps[i - 1];
+            setBpm(60000 / (total / (taps.length - 1)), true);
+          }
+        });
+
+        /* keyboard */
+        document.addEventListener("keydown", function (e) {
+          if (e.target === bpmInput) return;
+          if (e.code === "Space") { e.preventDefault(); state.playing ? stop() : start(); }
+          else if (e.key === "ArrowRight") { e.preventDefault(); setBpm(state.bpm + 1); }
+          else if (e.key === "ArrowLeft") { e.preventDefault(); setBpm(state.bpm - 1); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); setBpm(state.bpm + 5); }
+          else if (e.key === "ArrowDown") { e.preventDefault(); setBpm(state.bpm - 5); }
+        });
+
+        /* reset counters when stopped & user double-taps the bar stat */
+        $("statBar").parentElement.addEventListener("dblclick", function () {
+          totalBeats = 0; totalBars = 0; elapsedBefore = 0;
+          statBar.textContent = "0"; statTime.textContent = "0:00"; statBeat.textContent = "–";
+        });
+
+        /* init */
+        buildDots();
+        renderBpm();
+        renderVol();
+      })();
+    </script>
+  </body>
+</html>
